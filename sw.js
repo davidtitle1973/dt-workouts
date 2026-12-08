@@ -1,5 +1,5 @@
 // Offline cache. Bump VERSION whenever files change so phones pick up the update.
-const VERSION = 'dtw-1';
+const VERSION = 'dtw-2';
 const FILES = ['./', 'index.html', 'css/app.css', 'manifest.webmanifest',
   'js/app.js', 'js/audio.js', 'js/chart.js', 'js/exercises.js', 'js/figure.js', 'js/player.js', 'js/program.js', 'js/store.js',
   'icons/icon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'];

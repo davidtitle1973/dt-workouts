@@ -1,8 +1,7 @@
 // Program engine: phases, weekly schedule, session templates and the
-// generator that turns a template into an exact 15:00 timeline.
+// generator that turns a template into an exact-length timeline (15 min weekdays, 30 min weekends).
 import { EX, LADDERS } from './exercises.js';
 
-export const SESSION_SEC = 15 * 60;
 
 export const PHASES = {
   1: { name: 'Foundation', goal: 'Win back full straightening, wake up the quads and glutes, build a base of strength and stamina.',
@@ -22,16 +21,21 @@ export const CRITERIA = {
   3: { days: 28, pain: 1.5, sts: 18, balR: 45, ext: 100, flex: 90, stepdown: true, lateral: 7 },
 };
 
-// Weekly plan. Index 0 = Monday.
+// Weekly plan. Index 0 = Monday. Weekdays: two 15-minute sessions, no bike.
+// Weekends: one 30-minute session that includes the bike.
 export const WEEK = [
-  { am: 'strengthA', pm: 'bikeEndurance' },
+  { am: 'strengthA', pm: 'cardioRehab' },
   { am: 'upperCore', pm: 'mobilityRehab' },
-  { am: 'strengthB', pm: 'bikeIntervals' },
-  { am: 'balanceControl', pm: 'bikeEndurance' },
+  { am: 'strengthB', pm: 'cardioCore' },
+  { am: 'balanceControl', pm: 'cardioRehab' },
   { am: 'metabolic', pm: 'mobilityRehab' },
-  { am: 'strengthA', pm: 'bikeIntervals' },
-  { am: 'recovery', pm: 'mobilityRehab' },
+  { day: 'weekendStrength' },
+  { day: 'weekendEndurance' },
 ];
+
+export const SLOT_LABEL = { am: 'Morning', pm: 'Evening', day: 'Today' };
+export const slotsFor = (date) => Object.keys(WEEK[dow(date)]);
+export const SESSIONS_PER_WEEK = WEEK.reduce((a, d) => a + Object.keys(d).length, 0);
 
 export const TEMPLATES = {
   strengthA: { title: 'Strength A', focus: 'Squat · push · hinge · pull · knee' },
@@ -40,10 +44,16 @@ export const TEMPLATES = {
   balanceControl: { title: 'Knee Control', focus: 'Balance · hamstrings · hips · quads' },
   metabolic: { title: 'Full-Body Circuit', focus: 'Cardio bursts + strength, short rests' },
   recovery: { title: 'Recovery', focus: 'Easy spin · foam roller · range of motion' },
+  cardioRehab: { title: 'Cardio + Knee Rehab', focus: 'Standing cardio intervals, then rehab on the mat' },
+  cardioCore: { title: 'Cardio + Core', focus: 'Low-impact cardio bursts alternating with core' },
+  mobilityRehab: { title: 'Mobility & Rehab', focus: 'Roll · range of motion · activation · balance' },
+  weekendStrength: { title: 'Weekend Strength + Bike', focus: 'Bike warm-up · full-body strength · bike intervals', min: 30 },
+  weekendEndurance: { title: 'Weekend Ride + Mobility', focus: 'Longer steady ride · foam roller · knee rehab', min: 30 },
+  // Older templates kept so past history entries still show a name.
   bikeEndurance: { title: 'Bike + Knee Rehab', focus: 'Steady ride, then rehab on the mat' },
   bikeIntervals: { title: 'Bike Intervals + Core', focus: 'Hard/easy intervals, then core' },
-  mobilityRehab: { title: 'Mobility & Rehab', focus: 'Roll · range of motion · activation · balance' },
 };
+const sessionSec = (tpl) => (TEMPLATES[tpl].min || 15) * 60;
 
 // Ordered from easiest to hardest so later phases naturally pick harder variants.
 const POOLS = {
@@ -60,7 +70,7 @@ const POOLS = {
   core: ['dead_bug', 'toe_taps', 'plank', 'reverse_crunch', 'side_plank', 'suitcase_march', 'hollow'],
   balance: ['tandem', 'sl_balance', 'balance_reach', 'sl_rdl'],
   calf: ['calf_raise', 'sl_calf_raise'],
-  cardio: ['fast_march', 'shadow_box', 'step_jack', 'shuffle', 'pogo'],
+  cardio: ['fast_march', 'shadow_box', 'standing_crunch', 'step_jack', 'shuffle', 'pogo'],
   rom: ['heel_slide', 'seated_flexion', 'heel_prop'],
 };
 
@@ -157,7 +167,7 @@ function circuit(b, ids, budget, { work, rest, maxRounds = 4, eachFactor = 0.75 
   return rounds;
 }
 
-function fitToTotal(b, coolIds) {
+function fitToTotal(b, coolIds, total) {
   b.rest(10);
   coolIds.forEach((id, i) => {
     b.work(id, 30, { cool: true });
@@ -171,7 +181,7 @@ function fitToTotal(b, coolIds) {
     if (s.side === 'L' && units.length && units[units.length - 1][0].ex === s.ex) units[units.length - 1].push(s);
     else units.push([s]);
   });
-  let diff = SESSION_SEC - b.len();
+  let diff = total - b.len();
   let guard = 0;
   for (let i = 0; units.length && Math.abs(diff) >= 10 && guard < 5000; i++, guard++) {
     const u = units[i % units.length];
@@ -208,8 +218,9 @@ export function buildSession(state, date, slot, opts = {}) {
   const { week, block, deload } = weekInfo(state, date);
   const easy = !!opts.easy;
   const day = dow(date);
-  const tplKey = opts.template || WEEK[day][slot];
-  const salt = Object.keys(TEMPLATES).indexOf(tplKey) * 3 + (day === 5 ? 1 : 0); // Saturday's Strength A differs from Monday's
+  const tplKey = opts.template || WEEK[day][slot] || Object.values(WEEK[day])[0];
+  const T = sessionSec(tplKey);
+  const salt = Object.keys(TEMPLATES).indexOf(tplKey) * 3;
   const rot = Math.floor(week / 2) + salt;
   const used = new Set();
   const P = (pool, salt = 0) => pick(pool, phase, easy, rot + salt, used);
@@ -224,7 +235,7 @@ export function buildSession(state, date, slot, opts = {}) {
       seq(b, [['march', 45], ['hinge_warm', 40], ['arm_circles', 30]]);
       b.rest(10, 'Circuit');
       const ids = [P('squat'), P('push'), P('hinge', 1), P('pull'), P('quad', 1)];
-      circuit(b, ids, 900 - 10 - b.len() - 100, { ...timing, maxRounds: deload ? 2 : 3 });
+      circuit(b, ids, T - 10 - b.len() - 100, { ...timing, maxRounds: deload ? 2 : 3 });
       cool = ['hipflex_stretch', 'chest_opener'];
       break;
     }
@@ -232,7 +243,7 @@ export function buildSession(state, date, slot, opts = {}) {
       seq(b, [['march', 40], ['standing_catcow', 40], ['trunk_rotation', 30]]);
       b.rest(10, 'Circuit');
       const ids = [phase === 1 ? P('squat', 1) : P('single'), P('pull', 1), P('glute', 2), P('push', 2), P('core')];
-      circuit(b, ids, 900 - 10 - b.len() - 100, { ...timing, maxRounds: deload ? 2 : 3 });
+      circuit(b, ids, T - 10 - b.len() - 100, { ...timing, maxRounds: deload ? 2 : 3 });
       cool = ['calf_stretch'];
       break;
     }
@@ -241,15 +252,15 @@ export function buildSession(state, date, slot, opts = {}) {
       b.rest(10, 'Circuit');
       used.add('band_pull');
       const ids = [P('push', 3), P('pull', 2), P('arms'), P('core', 1), 'tke', P('arms', 1)];
-      circuit(b, ids, 900 - 10 - b.len() - 70, { ...timing, maxRounds: deload ? 2 : 3 });
+      circuit(b, ids, T - 10 - b.len() - 70, { ...timing, maxRounds: deload ? 2 : 3 });
       cool = ['chest_opener'];
       break;
     }
     case 'balanceControl': {
-      seq(b, [['bike_easy', 150]]);
-      b.rest(15, 'Off the bike');
+      seq(b, [['march', 45], ['hinge_warm', 40], ['standing_catcow', 30]]);
+      b.rest(10, 'Circuit');
       const ids = [P('balance'), 'ham_curl', P('hipab', 1), P('quad', 2), P('calf'), P('core', 2)];
-      circuit(b, ids, 900 - 10 - b.len() - 70, { ...timing, maxRounds: 2 });
+      circuit(b, ids, T - 10 - b.len() - 70, { ...timing, maxRounds: 2 });
       cool = ['seated_flexion'];
       break;
     }
@@ -259,7 +270,7 @@ export function buildSession(state, date, slot, opts = {}) {
       const c1 = P('cardio'); const c2 = P('cardio', 1);
       const ids = [c1, P('squat', 2), P('push', 1), c2, P('hinge', 2), P('core', 3)];
       const t = { work: timing.work - 5, rest: Math.max(10, timing.rest - 5) };
-      circuit(b, ids, 900 - 10 - b.len() - 70, { ...t, maxRounds: deload ? 2 : 3 });
+      circuit(b, ids, T - 10 - b.len() - 70, { ...t, maxRounds: deload ? 2 : 3 });
       cool = ['hipflex_stretch'];
       break;
     }
@@ -270,29 +281,67 @@ export function buildSession(state, date, slot, opts = {}) {
       cool = ['ham_stretch', 'breathing'];
       break;
     }
-    case 'bikeEndurance': {
-      const blocks = deload ? [['bike_easy', 120], ['bike_steady', 300], ['bike_recover', 60]]
-        : [['bike_easy', 120], ['bike_steady', 150], ['bike_steady', 60, { label: 'Higher cadence', voice: 'Same effort, spin faster for one minute.' }],
-          ['bike_steady', 150], ['bike_steady', 60, { label: 'Add resistance', voice: 'Add a little resistance, same cadence.' }], ['bike_recover', 60]];
-      blocks.forEach(([id, d, o]) => b.work(id, d, o || {}));
+    case 'cardioRehab': {
+      // Standing, low-impact cardio intervals (no bike), then knee rehab on the mat.
+      seq(b, [['march', 45], ['arm_circles', 30]]);
+      b.rest(10, 'Cardio intervals');
+      const moves = [P('cardio'), P('cardio', 1), P('cardio', 2)];
+      const work = { 1: 30, 2: 35, 3: 40, 4: 40 }[phase] + (block === 1 ? 5 : 0) - (deload ? 5 : 0);
+      const rest = easy || deload ? 25 : 15;
+      const reps = 6;
+      for (let i = 0; i < reps; i++) {
+        if (i) b.rest(rest, i === reps / 2 ? 'Halfway' : null);
+        b.work(moves[i % moves.length], work, { label: `Interval ${i + 1} of ${reps}` });
+      }
       b.rest(15, 'To the mat');
       const rehab = phase <= 1 ? ['heel_prop', 'slr', 'clamshell'] : [P('quad', 3), P('glute', 3), P('balance', 3)];
       seq(b, rehab.map((id) => [id, 30]), 10, true);
       cool = ['breathing'];
       break;
     }
-    case 'bikeIntervals': {
-      b.work('bike_easy', 120);
-      const [h, e, reps, hardId] = bikeIntervals(phase, block, easy);
+    case 'cardioCore': {
+      // Cardio bursts alternating with core work (no bike).
+      seq(b, [['march', 45], ['standing_catcow', 30], ['arm_circles', 30]]);
+      b.rest(10, 'Circuit');
+      const ids = [P('cardio', 3), P('core', 4), P('cardio', 4), P('core', 5)];
+      const t = { work: timing.work - 5, rest: timing.rest };
+      circuit(b, ids, T - 10 - b.len() - 70, { ...t, maxRounds: 4 });
+      cool = ['ham_stretch'];
+      break;
+    }
+    case 'weekendStrength': {
+      // 30 min: bike warm-up, full-body strength circuit, bike intervals, cool-down.
+      b.work('bike_easy', 180, { label: 'Warm-up' });
+      b.rest(15, 'Off the bike');
+      seq(b, [['hinge_warm', 30], ['arm_circles', 30]]);
+      b.rest(10, 'Circuit');
+      const [h, e, reps0, hardId] = bikeIntervals(phase, block, easy);
+      const reps = Math.min(reps0, 6);
+      const bikeLen = 15 + reps * (h + e) + 60;
+      const ids = [P('squat'), P('push'), P('hinge', 1), P('pull'), phase === 1 ? P('quad', 2) : P('single', 2), P('core', 1)];
+      circuit(b, ids, T - b.len() - bikeLen - 10 - 190, { ...timing, maxRounds: 3 });
+      b.rest(15, 'To the bike');
       for (let i = 0; i < reps; i++) {
         b.work(hardId, h, { label: `Interval ${i + 1} of ${reps}` });
         b.work('bike_recover', e, { label: i === reps - 1 ? 'Cool down' : 'Recover' });
       }
       b.work('bike_recover', 60, { label: 'Cool down' });
+      cool = ['hipflex_stretch', 'chest_opener', 'ham_stretch'];
+      break;
+    }
+    case 'weekendEndurance': {
+      // 30 min: longer steady ride, then foam roller, range of motion and rehab.
+      const ride = deload ? [['bike_easy', 180], ['bike_steady', 540], ['bike_recover', 60]]
+        : [['bike_easy', 180], ['bike_steady', 180], ['bike_steady', 60, { label: 'Higher cadence', voice: 'Same effort, spin faster for one minute.' }],
+          ['bike_steady', 180], ['bike_steady', 60, { label: 'Add resistance', voice: 'Add a little resistance, same cadence.' }],
+          ['bike_steady', 120], ['bike_recover', 60]];
+      ride.forEach(([id, d, o]) => b.work(id, d, o || {}));
       b.rest(15, 'To the mat');
-      const ids = [P('core', 4), P('core', 5)];
-      seq(b, ids.map((id) => [id, 40]), 10, true);
-      cool = ['ham_stretch'];
+      const list = [['roll_quads', 50], ['roll_hams', 50], ['roll_tspine', 45], ['heel_slide', 35], ['seated_flexion', 30]];
+      list.push(...(phase <= 1 ? [['heel_prop', 30], ['clamshell', 30]] : [[P('quad', 3), 30], [P('glute', 3), 30]]));
+      list.push([phase <= 1 ? 'sl_balance' : P('balance', 3), 30]);
+      seq(b, list, 10, true);
+      cool = ['ham_stretch', 'breathing'];
       break;
     }
     case 'mobilityRehab':
@@ -307,7 +356,7 @@ export function buildSession(state, date, slot, opts = {}) {
     }
   }
 
-  fitToTotal(b, cool);
+  fitToTotal(b, cool, T);
   const segs = b.segs;
   let t = 0;
   for (const s of segs) { s.start = t; t += s.dur; }

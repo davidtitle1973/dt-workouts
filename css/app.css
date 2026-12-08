@@ -118,6 +118,7 @@ summary { color: var(--accent); font-weight: 650; cursor: pointer; padding: 6px 
 .wday.today { background: var(--bg); color: var(--ink); font-weight: 700; }
 .wday i { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--line); }
 .wday i.on { background: var(--ok); border-color: var(--ok); }
+.wday i.long { width: 12px; height: 29px; border-radius: 7px; }
 
 .toggle-row, .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
 .card .toggle-row + .toggle-row, .card .row { border-top: 1px solid var(--line); }

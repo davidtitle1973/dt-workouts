@@ -26,7 +26,7 @@ export function openPlayer(root, session, state, { onDone }) {
   <div class="player" role="dialog" aria-label="Workout player">
     <div class="p-top">
       <button class="icon-btn" data-act="close" aria-label="End workout">✕</button>
-      <div class="p-progress"><div class="p-bar"><i></i></div><div class="p-times"><span data-el="elapsed">0:00</span><span data-el="left">15:00 left</span></div></div>
+      <div class="p-progress"><div class="p-bar"><i></i></div><div class="p-times"><span data-el="elapsed">0:00</span><span data-el="left">${fmt(total)} left</span></div></div>
     </div>
     <div class="p-stage">
       <div class="p-tag" data-el="tag"></div>
@@ -235,7 +235,7 @@ export function openPlayer(root, session, state, { onDone }) {
   startTs = 0;
   enter(0, false);
   idx = 0;
-  el('count').textContent = '15:00';
+  el('count').textContent = fmt(total);
   el('ring').style.strokeDashoffset = '0';
   timer = setInterval(tick, 200);
   return { play };

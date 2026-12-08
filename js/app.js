@@ -1,6 +1,6 @@
 import * as store from './store.js';
 import { EX, ALL, LADDERS } from './exercises.js';
-import { buildSession, PHASES, CRITERIA, WEEK, TEMPLATES, iso, parseISO, daysBetween, dow, weekInfo, evaluatePhase, isEasyDay, loadFor } from './program.js';
+import { buildSession, PHASES, CRITERIA, WEEK, TEMPLATES, slotsFor, SLOT_LABEL, SESSIONS_PER_WEEK, iso, parseISO, daysBetween, dow, weekInfo, evaluatePhase, isEasyDay, loadFor } from './program.js';
 import { staticSvg, animate } from './figure.js';
 import { openPlayer, fmt } from './player.js';
 import * as audio from './audio.js';
@@ -82,13 +82,13 @@ function renderToday() {
     html += banner('easy', `<b>Easy-knee day.</b> Knee-heavy moves are swapped for gentler ones and intervals are toned down.`, state.manualEasy ? 'Turn off' : null, 'easyoff');
   }
 
-  for (const slot of ['am', 'pm']) {
+  for (const slot of slotsFor(d)) {
     const s = buildSession(state, d, slot, { easy });
     const done = isDone(s.key);
     const thumbs = s.exercises.filter((id) => !EX[id].tags.includes('bike') || id === 'bike_easy').slice(0, 7);
     html += `<section class="card session ${done ? 'done' : ''}">
       <div class="session-head">
-        <div><div class="eyebrow">${slot === 'am' ? 'Morning' : 'Evening'} · 15 min</div><h2>${esc(s.title)}</h2><div class="muted">${esc(s.focus)}</div></div>
+        <div><div class="eyebrow">${SLOT_LABEL[slot]} · ${Math.round(s.total / 60)} min</div><h2>${esc(s.title)}</h2><div class="muted">${esc(s.focus)}</div></div>
         ${done ? '<div class="done-badge" aria-label="Done">✓</div>' : ''}
       </div>
       <div class="thumbs">${thumbs.map((id) => `<button class="thumb" data-ex="${id}" aria-label="${esc(EX[id].name)}">${staticSvg(EX[id])}</button>`).join('')}</div>
@@ -102,8 +102,8 @@ function renderToday() {
   html += `<section class="card"><div class="card-title">This week</div><div class="weekstrip">`;
   for (let i = 0; i < 7; i++) {
     const dd = addDays(monday, i);
-    const a = isDone(`${dd}-am`), p = isDone(`${dd}-pm`);
-    html += `<div class="wday ${dd === d ? 'today' : ''}"><span>${DAYS[i]}</span><i class="${a ? 'on' : ''}" title="Morning"></i><i class="${p ? 'on' : ''}" title="Evening"></i></div>`;
+    const dots = slotsFor(dd).map((sl) => `<i class="${isDone(`${dd}-${sl}`) ? 'on' : ''} ${sl === 'day' ? 'long' : ''}" title="${SLOT_LABEL[sl]}"></i>`).join('');
+    html += `<div class="wday ${dd === d ? 'today' : ''}"><span>${DAYS[i]}</span>${dots}</div>`;
   }
   html += `</div></section>`;
   html += `<label class="card toggle-row"><span><b>Easy-knee mode</b><br><span class="muted">Turn on for a flare-up. Stays on until you turn it off.</span></span><input type="checkbox" id="manualEasy" ${state.manualEasy ? 'checked' : ''}></label>`;
@@ -388,8 +388,9 @@ function showOnboarding() {
   main.innerHTML = '';
   const sheet = openOverlay(`
     <div class="eyebrow">Welcome</div>
-    <h2>Your 2 × 15 plan</h2>
-    <p>Every day: a <b>morning</b> session that leans on strength and an <b>evening</b> session that leans on bike conditioning, mobility and knee rehab. Press start and follow the voice; each one ends at exactly 15:00.</p>
+    <h2>Your weekly plan</h2>
+    <p><b>Weekdays:</b> a 15-minute <b>morning</b> session that leans on strength and a 15-minute <b>evening</b> session of standing cardio, mobility and knee rehab. No bike on weekdays.</p>
+    <p><b>Weekends:</b> one 30-minute session each day. Saturday is strength plus bike intervals; Sunday is a longer ride plus mobility. Press start and follow the voice; every session ends right on time.</p>
     <h3>How it progresses</h3>
     <p>Four phases: <b>Foundation → Build → Strengthen & Stabilize → Resilience</b>. You move up when your check-in numbers and pain levels say you're ready, not by the calendar. Every 4th week is lighter so you recover and adapt. Exercises rotate every two weeks.</p>
     <h3>Knee rules</h3>
@@ -443,7 +444,7 @@ function renderProgress() {
   main.innerHTML = `
     <header class="hero"><h1>Progress</h1></header>
     <section class="tiles">
-      <div class="tile"><b>${weekKeys.size}<small>/14</small></b><span>this week</span></div>
+      <div class="tile"><b>${weekKeys.size}<small>/${SESSIONS_PER_WEEK}</small></b><span>this week</span></div>
       <div class="tile"><b>${streak}</b><span>day streak</span></div>
       <div class="tile"><b>${minutes}</b><span>total minutes</span></div>
     </section>
@@ -474,7 +475,7 @@ function historyList() {
   const xs = [...state.sessions].reverse().slice(0, 30);
   if (!xs.length) return '<p class="muted">Your finished workouts will show up here.</p>';
   return `<ul class="history">${xs.map((s) => `<li>
-    <div><b>${esc(TEMPLATES[s.template]?.title || s.template)}</b><div class="muted">${parseISO(s.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${s.slot === 'am' ? 'AM' : 'PM'}${s.easy ? ' · easy-knee' : ''}</div>${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}</div>
+    <div><b>${esc(TEMPLATES[s.template]?.title || s.template)}</b><div class="muted">${parseISO(s.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${{ am: 'AM', pm: 'PM', day: '30 min' }[s.slot] || s.slot}${s.easy ? ' · easy-knee' : ''}</div>${s.notes ? `<div class="note">${esc(s.notes)}</div>` : ''}</div>
     <div class="hstats">${s.completedPct < 100 ? `<span>${s.completedPct}%</span>` : '<span>✓</span>'}${s.rpe != null ? `<span>Effort ${s.rpe}</span>` : ''}${s.painDuring != null ? `<span>Pain ${s.painDuring}</span>` : ''}</div>
   </li>`).join('')}</ul>`;
 }
